@@ -30,12 +30,19 @@ struct _TextView_UIKit: UIViewRepresentable {
         textView.textContainerInset = .zero
         textView.contentInset = .zero
         
+        // NEW: edit menu interaction
+        let editMenuInteraction = UIEditMenuInteraction(delegate: context.coordinator)
+        textView.addInteraction(editMenuInteraction)
+        context.coordinator.editMenuInteraction = editMenuInteraction
+        
         return textView
     }
     
     func updateUIView(_ textView: InlineAttachmentTextView, context: Context) {
         context.coordinator.parent = self
-
+        // NEW: keep the coordinator's actions in sync with the environment
+        context.coordinator.selectionActions = context.environment.textSelectionActions
+        
         let configuration = TextViewRenderConfiguration(context: context)
         TextAttributeConverter.mergeRenderConfigurationIntoTextView(
             textView,
@@ -65,14 +72,64 @@ struct _TextView_UIKit: UIViewRepresentable {
             )
         )
     }
+
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        guard let inlineTextView = textView as? InlineAttachmentTextView else { return }
+
+        let selectedRange = inlineTextView.selectedRange
+        guard selectedRange.length > 0 else { return }
+
+        let adjustedRange = inlineTextView.rangeExcludingInlineAttachments(from: selectedRange)
+
+        // Avoid an infinite loop — only reassign if it actually changed
+        if adjustedRange != selectedRange {
+            inlineTextView.selectedRange = adjustedRange
+        }
+    }
+
     
-    final class Coordinator: NSObject, UITextViewDelegate, UITextDragDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UITextDragDelegate, UIEditMenuInteractionDelegate {
         var parent: _TextView_UIKit
         weak var textView: InlineAttachmentTextView?
         var editMenuInteraction: UIEditMenuInteraction?
         
+        // 👇 ADD THIS PROPERTY — receives actions from the environment
+        var selectionActions: [TextSelectionAction] = []
+        
         init(_ parent: _TextView_UIKit) {
             self.parent = parent
+        }
+        
+        // 👇 ADD THIS METHOD — this is the feature you want
+        func textView(
+            _ textView: UITextView,
+            editMenuForTextIn range: NSRange,
+            suggestedActions: [UIMenuElement]
+        ) -> UIMenu? {
+            guard !selectionActions.isEmpty, range.length > 0 else {
+                return UIMenu(children: suggestedActions)
+            }
+            
+            let nsText = textView.text as NSString
+            guard NSMaxRange(range) <= nsText.length else {
+                return UIMenu(children: suggestedActions)
+            }
+            let selectedText = nsText.substring(with: range)
+            
+            let customElements: [UIMenuElement] = selectionActions.map { action in
+                UIAction(title: action.title, image: action.image) { _ in
+                    action.handler(selectedText)
+                }
+            }
+            
+            // Your actions appear BEFORE the system ones (Copy, Look Up, Translate, →)
+            return UIMenu(children: customElements + suggestedActions)
+        }
+        
+        private func currentSelectedText() -> String? {
+            guard let textView,
+                  let range = textView.selectedTextRange else { return nil }
+            return textView.text(in: range)
         }
         
         func textDraggableView(
@@ -120,3 +177,4 @@ private extension InlineAttachmentTextView {
     }
 }
 #endif
+

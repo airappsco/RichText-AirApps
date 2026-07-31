@@ -187,3 +187,36 @@ fileprivate extension NSMutableAttributedString {
         }
     }
 }
+
+extension InlineAttachmentTextView {
+    /// Returns a range trimmed so it excludes any inline attachment characters
+    /// at its leading/trailing edges.
+    func rangeExcludingInlineAttachments(from range: NSRange) -> NSRange {
+        guard range.length > 0,
+              NSMaxRange(range) <= attributedText.length else {
+            return range
+        }
+
+        var start = range.location
+        var end = NSMaxRange(range)
+
+        // Trim leading attachment characters
+        while start < end, isInlineAttachment(at: start) {
+            start += 1
+        }
+
+        // Trim trailing attachment characters
+        while end > start, isInlineAttachment(at: end - 1) {
+            end -= 1
+        }
+
+        return NSRange(location: start, length: max(0, end - start))
+    }
+
+    private func isInlineAttachment(at index: Int) -> Bool {
+        guard index >= 0, index < attributedText.length else { return false }
+        let attrs = attributedText.attributes(at: index, effectiveRange: nil)
+        return attrs[.inlineHostingAttachment] is InlineHostingAttachment
+            || attrs[.attachment] is InlineHostingAttachment
+    }
+}
