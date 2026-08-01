@@ -30,7 +30,6 @@ struct _TextView_UIKit: UIViewRepresentable {
         textView.textContainerInset = .zero
         textView.contentInset = .zero
         
-        // NEW: edit menu interaction
         let editMenuInteraction = UIEditMenuInteraction(delegate: context.coordinator)
         textView.addInteraction(editMenuInteraction)
         context.coordinator.editMenuInteraction = editMenuInteraction
@@ -93,14 +92,12 @@ struct _TextView_UIKit: UIViewRepresentable {
         weak var textView: InlineAttachmentTextView?
         var editMenuInteraction: UIEditMenuInteraction?
         
-        // 👇 ADD THIS PROPERTY — receives actions from the environment
         var selectionActions: [TextSelectionAction] = []
         
         init(_ parent: _TextView_UIKit) {
             self.parent = parent
         }
         
-        // 👇 ADD THIS METHOD — this is the feature you want
         func textView(
             _ textView: UITextView,
             editMenuForTextIn range: NSRange,
@@ -114,8 +111,8 @@ struct _TextView_UIKit: UIViewRepresentable {
             guard NSMaxRange(range) <= nsText.length else {
                 return UIMenu(children: suggestedActions)
             }
-            let selectedText = nsText.substring(with: range)
             
+            let selectedText = selectedText(in: range, from: textView)
             let customElements: [UIMenuElement] = selectionActions.map { action in
                 UIAction(title: action.title, image: action.image) { _ in
                     action.handler(selectedText)
@@ -130,6 +127,50 @@ struct _TextView_UIKit: UIViewRepresentable {
             guard let textView,
                   let range = textView.selectedTextRange else { return nil }
             return textView.text(in: range)
+        }
+        
+        /// Rebuilds the selected text. Attachments (math, etc.) collapse to `\u{FFFC}`
+        /// in plain text, so we walk each run and swap in the attachment's `replacement`
+        /// (its real source, like LaTeX) — falling back to `[formula]` when there's none.
+        private func selectedText(in range: NSRange, from textView: UITextView) -> String {
+            let attributed = textView.attributedText ?? NSAttributedString()
+            guard NSMaxRange(range) <= attributed.length else { return "" }
+
+            let result = NSMutableString()
+            attributed.enumerateAttributes(in: range) { attrs, subrange, _ in
+                if let attachment = (attrs[.inlineHostingAttachment] as? InlineHostingAttachment)
+                    ?? (attrs[.attachment] as? InlineHostingAttachment) {
+                    if let replacement = attachment.replacement {
+                        var latex = String(replacement.characters)
+                        // Convert LaTeX's backslash delimiters to dollar-sign form — same
+                        // meaning, but the notation LLMs parse most reliably.
+                        latex = latex
+                            .replacingOccurrences(of: "\\[", with: "$$")
+                            .replacingOccurrences(of: "\\]", with: "$$")
+                            .replacingOccurrences(of: "\\(", with: "$")
+                            .replacingOccurrences(of: "\\)", with: "$")
+                        result.append(latex)
+                    } else {
+                        result.append(" [formula] ")
+                    }
+                } else {
+                    result.append((attributed.string as NSString).substring(with: subrange))
+                }
+            }
+
+            return normalizeWhitespace(result as String)
+        }
+
+        /// Collapses all whitespace (spaces, tabs, newlines) into single spaces and trims.
+        /// Keeps the selection on one clean line for LLM prompts without breaking LaTeX.
+        private func normalizeWhitespace(_ text: String) -> String {
+            text
+                .replacingOccurrences(
+                    of: #"\s+"#,
+                    with: " ",
+                    options: .regularExpression
+                )
+                .trimmingCharacters(in: .whitespacesAndNewlines)
         }
         
         func textDraggableView(
