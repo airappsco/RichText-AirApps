@@ -197,10 +197,10 @@ struct _TextView_UIKit: UIViewRepresentable {
                         // Convert LaTeX's backslash delimiters to dollar-sign form — same
                         // meaning, but the notation LLMs parse most reliably.
                         latex = latex
-                            .replacingOccurrences(of: "\\[", with: "$$")
-                            .replacingOccurrences(of: "\\]", with: "$$")
-                            .replacingOccurrences(of: "\\(", with: "$")
-                            .replacingOccurrences(of: "\\)", with: "$")
+                            .replacingOccurrences(of: "\\[", with: "")
+                            .replacingOccurrences(of: "\\]", with: "")
+                            .replacingOccurrences(of: "\\(", with: "")
+                            .replacingOccurrences(of: "\\)", with: "")
                         result.append(latex)
                     } else {
                         result.append(" [formula] ")
