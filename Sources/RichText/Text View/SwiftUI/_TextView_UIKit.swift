@@ -9,6 +9,9 @@
 import SwiftUI
 
 struct _TextView_UIKit: UIViewRepresentable {
+    enum Constants: String {
+        case textUpdateFade = "textUpdateFade"
+    }
     var content: TextContent
     
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -48,17 +51,29 @@ struct _TextView_UIKit: UIViewRepresentable {
     
     func updateUIView(_ textView: InlineAttachmentTextView, context: Context) {
         context.coordinator.parent = self
-        // NEW: keep the coordinator's actions in sync with the environment
         context.coordinator.selectionActions = context.environment.textSelectionActions
         
         let configuration = TextViewRenderConfiguration(context: context)
+        let newAttributedString = content.attributedString(configuration: configuration)
+        
+        // Only animate if the text has actually grown
+        if let oldText = textView.attributedText, newAttributedString.characters.count > oldText.length {
+            let transition = CATransition()
+            transition.duration = 0.5
+            transition.type = .fade
+            transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            
+            // Apply to the layer containing the text
+            textView.layer.add(transition, forKey: Constants.textUpdateFade.rawValue)
+        }
+        
         TextAttributeConverter.mergeRenderConfigurationIntoTextView(
             textView,
             configuration: configuration
         )
-        textView.applyAttributedStringPreservingAttachments(
-            content.attributedString(configuration: configuration)
-        )
+        
+        // Redraw
+        textView.applyAttributedStringPreservingAttachments(newAttributedString)
     }
     
     // For UITextView, it comes with a UIScrollView
