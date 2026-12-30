@@ -86,14 +86,30 @@ struct _TextView_UIKit: UIViewRepresentable {
         uiView: InlineAttachmentTextView,
         context: Context
     ) -> CGSize? {
-        uiView.sizeThatFits(
-            proposal.replacingUnspecifiedDimensions(
-                by: CGSize(
-                    width: UIView.noIntrinsicMetric,
-                    height: UIView.noIntrinsicMetric
-                )
+        let proposed = proposal.replacingUnspecifiedDimensions(
+            by: CGSize(
+                width: UIView.noIntrinsicMetric,
+                height: UIView.noIntrinsicMetric
             )
         )
+        let size = uiView.sizeThatFits(proposed)
+        
+        // `UITextView` answers with the width of its lines without their common indent, and with the height for the proposed width.
+        // SwiftUI then draws the view at the narrower width, where the text can need more lines, and the last ones are cut off.
+        // Keep the proposed width when the text would be higher at the answered one.
+        guard let proposedWidth = proposal.width,
+              proposedWidth < .greatestFiniteMagnitude,
+              size.width > 0,
+              size.width < proposedWidth else {
+            return size
+        }
+        let sizeAtAnsweredWidth = uiView.sizeThatFits(
+            CGSize(width: size.width, height: proposed.height)
+        )
+        // Half a point is rounding, not a line.
+        return sizeAtAnsweredWidth.height > size.height + 0.5
+            ? CGSize(width: proposedWidth, height: size.height)
+            : size
     }
 
     final class Coordinator: NSObject, UITextViewDelegate, UITextDragDelegate, @MainActor UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate {
